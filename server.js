@@ -1,5 +1,5 @@
 // Game relay server for Five Card Draw + Rummy Royale (no dependencies). Run: node server.js
-// Pages: /  or /poker = Five Card Draw (index.html) · /rummy = Rummy Royale (rummy.html)
+// Pages: every .html file next to this file is served by its name: /rummy  /uno  /poker (index.html) ...
 const http=require('http'),fs=require('fs'),path=require('path');
 const PORT=process.env.PORT||3000,rooms={};
 const CORS={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
@@ -44,8 +44,16 @@ http.createServer(async(req,res)=>{
     if(String(b.tok)===r.host){const c=r.clients[b.to];if(!c)return json(res,200,{ok:false});sse(c,b.m);return json(res,200,{ok:true});}
     if(!r.hres)return json(res,200,{ok:false});sse(r.hres,{from:String(b.tok),m:b.m});return json(res,200,{ok:true});
   }
-  const pages={'/':['index.html','Five-Card-Draw.html','rummy.html'],'/rummy':['rummy.html'],'/poker':['index.html','Five-Card-Draw.html']};
-  for(const f of (pages[p.replace(/\/+$/,'')||'/']||[])){const fp=path.join(__dirname,f);if(fs.existsSync(fp)){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(fs.readFileSync(fp));}}
-  res.writeHead(404);res.end('Page not found. Put index.html (poker) and/or rummy.html next to server.js');
+  // Serve any .html file that sits next to server.js:  /uno  /uno.html  /rummy  /rummy.html  /poker  /  (case-insensitive file names)
+  let name='';try{name=decodeURIComponent(p).replace(/^\/+|\/+$/g,'').replace(/\.html$/i,'');}catch(e){}
+  let list=[];try{list=fs.readdirSync(__dirname).filter(f=>/\.html$/i.test(f));}catch(e){}
+  const pick=n=>list.find(f=>f.toLowerCase()===n.toLowerCase()+'.html');
+  let file=null;
+  const first=l=>l.map(pick).find(Boolean)||null;
+  if(name==='')file=first(['index','Five-Card-Draw','rummy','uno']);
+  else if(name.toLowerCase()==='poker')file=first(['index','Five-Card-Draw']);
+  else if(/^[A-Za-z0-9_-]+$/.test(name))file=pick(name);
+  if(file){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,file)));}
+  res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'});res.end('Page not found.\nGames on this server: '+(list.map(f=>'/'+f.replace(/\.html$/i,'')).join('  ')||'(none — upload your .html files next to server.js)'));
 }).listen(PORT,()=>console.log('Five Card Draw server on port '+PORT));
 setInterval(()=>{const now=Date.now();for(const c in rooms){const r=rooms[c];if(r.hres)sse(r.hres,{t:'ping'});Object.values(r.clients).forEach(x=>{try{x.write(': ping\n\n');}catch(e){}});if(now-r.t>12*3600e3)dropRoom(c,'Room expired.');}},20000);
